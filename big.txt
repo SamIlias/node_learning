@@ -1,0 +1,1093 @@
+Что такое Stream в Node.js
+Stream — это абстракция для работы с потоковыми данными. Поток позволяет обрабатывать данные частями, по мере поступления, без необходимости загружать весь объём в память.
+Примеры источников потоков:
+чтение файла с диска;
+
+
+HTTP-запросы и ответы;
+
+
+сокеты;
+
+
+сжатие/распаковка (gzip);
+
+
+чтение из stdin.
+
+
+Потоки делают приложения:
+эффективнее по памяти — данные не загружаются полностью;
+
+
+быстрее — данные начинают поступать раньше окончания всей операции;
+
+
+способными к обработке больших файлов.
+
+
+
+Основные виды потоков
+Node.js предоставляет 4 типа:
+1. Readable (читаемые)
+Потоки, из которых можно читать данные.
+Пример:
+import fs from 'fs';
+
+const stream = fs.createReadStream('file.txt');
+
+stream.on('data', chunk => {
+  console.log('Получен chunk:', chunk);
+});
+
+
+2. Writable (записываемые)
+Потоки, в которые можно записывать данные.
+Пример:
+import fs from 'fs';
+
+const stream = fs.createWriteStream('output.txt');
+
+stream.write('Hello\n');
+stream.end('Finish');
+
+
+3. Duplex
+Потоки, которые одновременно являются и Readable, и Writable.
+Пример: TCP-сокеты (net.Socket).
+
+4. Transform
+Особый вид Duplex-потока, который преобразует данные "на лету".
+Пример: gzip:
+import zlib from 'zlib';
+import fs from 'fs';
+
+fs.createReadStream('input.txt')
+  .pipe(zlib.createGzip())
+  .pipe(fs.createWriteStream('input.txt.gz'));
+
+
+Потоки в двух режимах
+Readable-поток может работать в двух режимах:
+1. Flowing mode
+Данные автоматически вытекают и вызывают событие data.
+stream.on('data', chunk => {});
+
+2. Paused mode (непоточном режиме)
+Данные читаются вручную через метод read().
+stream.on('readable', () => {
+  let chunk;
+  while ((chunk = stream.read()) !== null) {
+    console.log(chunk);
+  }
+});
+
+
+Ключевые методы Readable-потоков
+.pipe(destination)
+ Автоматически передаёт данные из одного потока в другой.
+
+
+.read()
+ Ручное чтение из буфера.
+
+
+.pause() / .resume()
+ Управление режимом.
+
+
+
+Ключевые методы Writable-потоков
+.write(chunk)
+ Запись данных.
+
+
+.end([chunk])
+ Завершение потока и (опционально) отправка последней части.
+
+
+.cork() / .uncork()
+ Буферизация маленьких chunk'ов (оптимизация).
+
+
+
+pipe() — основа работы с потоками
+Метод .pipe() позволяет направлять данные “как водопровод”:
+source.pipe(destination);
+
+Например:
+fs.createReadStream('input.txt')
+  .pipe(fs.createWriteStream('output.txt'));
+
+Преимущества:
+автоматическое управление backpressure;
+
+
+правильное завершение потоков;
+
+
+простая композиция.
+
+
+
+Backpressure (важное понятие)
+Backpressure — ситуация, когда writable-поток не успевает обрабатывать данные так быстро, как readable-поток их выдаёт.
+Node.js решает это автоматически:
+.write() возвращает false, если writable перегружен;
+
+
+readable приостанавливается (pause());
+
+
+writable выдаёт событие drain, после чего readable продолжает работу.
+
+
+Пример контроля вручную:
+const canWrite = writable.write(chunk);
+
+if (!canWrite) {
+  readable.pause();
+  writable.once('drain', () => readable.resume());
+}
+
+
+События потоков
+Readable
+data — пришёл chunk
+
+
+end — поток завершён
+
+
+error
+
+
+readable — можно читать
+
+
+close
+
+
+Writable
+drain — writable готов продолжить приём данных
+
+
+finish — все данные записаны
+
+
+error
+
+
+close
+
+
+
+Пример: копирование файла потоком
+import fs from 'fs';
+
+const read = fs.createReadStream('big.txt');
+const write = fs.createWriteStream('copy.txt');
+
+read.pipe(write);
+
+Этот подход работает даже с очень большими файлами — приложение не использует лишнюю память.
+
+Пример: создание своего Transform-потока
+import { Transform } from 'stream';
+
+const upper = new Transform({
+  transform(chunk, enc, callback) {
+    const result = chunk.toString().toUpperCase();
+    callback(null, result);
+  }
+});
+
+process.stdin.pipe(upper).pipe(process.stdout);
+
+
+Когда использовать Streams
+обработка больших файлов (логов, видео, изображений);
+
+
+HTTP-запросы и ответы;
+
+
+прокси-серверы;
+
+
+конвейеры обработки данных (compression, encryption);
+
+
+реализация собственных протоколов поверх TCP/UDP.
+
+
+
+Итог
+Потоки — фундаментальная часть Node.js, обеспечивающая:
+эффективную работу с данными;
+
+
+низкое потребление памяти;
+
+
+возможность строить сложные конвейеры обработки.
+
+
+Они особенно полезны для производительных серверов и обработки больших объёмов данных.
+
+
+Стрим — это концепция, c помощью которой можно обрабатывать данные небольшими частями, что позволяет задействовать небольшой объем оперативной памяти. Также с ее помощью мы можем разбить обработку каждой части на независимые друг от друга модули (функции либо классы). Например, мы можем сразу сжать часть данных, потом зашифровать и записать в файл. Основная идея в том, чтобы не работать с данными целиком, а поочередно обрабатывать часть данных.
+
+В Node js есть 4 вида стримов:
+
+Readable — чтение
+Writable — запись
+Duplex — чтение и запись
+Transform — вид Duplex потока, который может изменять данные
+
+
+
+1. Что такое fs
+fs (File System) — встроенный модуль Node.js для работы с файловой системой.
+ Позволяет читать, записывать, изменять, удалять файлы и директории, а также работать с потоками и асинхронными API.
+Подключение:
+const fs = require('fs');
+
+Современный вариант (Promise API):
+const fs = require('fs/promises');
+
+
+⚙️ 2. Виды API в fs
+fs предоставляет три типа API:
+Тип
+Пример
+Особенности
+Синхронный
+fs.readFileSync()
+Блокирует поток выполнения до завершения операции
+Асинхронный (callback)
+fs.readFile('file.txt', cb)
+Не блокирует поток, используется колбэк
+Promise-based (современный)
+await fs.readFile('file.txt', 'utf8')
+Не блокирует поток, используется async/await
+
+Рекомендуется использовать Promise API (fs/promises).
+
+📂 3. Основные операции
+3.1. Чтение файлов
+Асинхронный способ (рекомендуется)
+const fs = require('fs/promises');
+
+async function readFile() {
+  const data = await fs.readFile('example.txt', 'utf8');
+  console.log(data);
+}
+
+readFile();
+
+Синхронный способ
+const data = fs.readFileSync('example.txt', 'utf8');
+console.log(data);
+
+
+3.2. Запись файлов
+Перезапись
+await fs.writeFile('output.txt', 'Hello, world!');
+
+Добавление в конец
+await fs.appendFile('output.txt', '\nNew line added');
+
+Синхронные аналоги
+fs.writeFileSync('output.txt', 'Data');
+fs.appendFileSync('output.txt', 'More data');
+
+⚠️ Если файла не существует — он будет создан.
+
+3.3. Проверка существования файла
+Метод fs.existsSync() — синхронный, быстрый, но не рекомендуется для частых операций:
+if (fs.existsSync('example.txt')) {
+  console.log('Файл существует');
+}
+
+Асинхронная альтернатива — через fs.access():
+const fs = require('fs/promises');
+
+try {
+  await fs.access('example.txt');
+  console.log('Файл доступен');
+} catch {
+  console.log('Файл не найден');
+}
+
+
+3.4. Удаление файлов
+await fs.unlink('output.txt');
+console.log('Файл удалён');
+
+Синхронно:
+fs.unlinkSync('output.txt');
+
+
+3.5. Переименование / перемещение
+await fs.rename('old.txt', 'new.txt');
+
+Работает и как переименование, и как перемещение между директориями (если в рамках одной файловой системы).
+
+3.6. Копирование
+await fs.copyFile('source.txt', 'copy.txt');
+
+Можно использовать флаг fs.constants.COPYFILE_EXCL, чтобы не перезаписывать:
+await fs.copyFile('source.txt', 'copy.txt', fs.constants.COPYFILE_EXCL);
+
+
+📁 4. Работа с директориями
+4.1. Создание директории
+await fs.mkdir('newFolder');
+
+С флагом recursive: true создаются вложенные каталоги:
+await fs.mkdir('nested/folder/structure', { recursive: true });
+
+
+4.2. Удаление директории
+await fs.rmdir('oldFolder');
+
+Удаление вместе со всем содержимым (Node.js ≥ 14.14):
+await fs.rm('oldFolder', { recursive: true, force: true });
+
+
+4.3. Чтение содержимого каталога
+const files = await fs.readdir('./', { withFileTypes: true });
+for (const file of files) {
+  console.log(file.name, file.isDirectory() ? '📁' : '📄');
+}
+
+Опция withFileTypes возвращает объекты Dirent, которые позволяют различать типы файлов без дополнительных вызовов stat().
+
+📊 5. Информация о файлах (stat)
+Метод fs.stat() возвращает метаданные:
+const stats = await fs.stat('example.txt');
+
+console.log('Размер:', stats.size);
+console.log('Файл:', stats.isFile());
+console.log('Папка:', stats.isDirectory());
+console.log('Создан:', stats.birthtime);
+console.log('Изменён:', stats.mtime);
+
+
+🔁 6. Потоки в fs
+Модуль fs тесно связан со Stream API, что позволяет работать с большими файлами.
+Чтение потоком
+const readable = fs.createReadStream('bigfile.txt', 'utf8');
+
+readable.on('data', chunk => console.log('Кусок:', chunk.length));
+readable.on('end', () => console.log('Чтение завершено'));
+
+Запись потоком
+const writable = fs.createWriteStream('output.txt');
+writable.write('Первая строка\n');
+writable.end('Финал');
+
+Комбинирование (pipe)
+fs.createReadStream('input.txt')
+  .pipe(fs.createWriteStream('copy.txt'))
+  .on('finish', () => console.log('Файл скопирован'));
+
+
+🧩 7. Работа с путями и именами
+Для безопасной работы с путями рекомендуется использовать модуль path:
+const path = require('path');
+
+const filePath = path.join(__dirname, 'files', 'data.txt');
+await fs.writeFile(filePath, 'Hello');
+
+Это особенно важно для кроссплатформенной работы (\ в Windows, / в Unix).
+
+🧰 8. Утилиты и дополнительные функции
+Метод
+Назначение
+fs.watch()
+Отслеживает изменения в файле/папке
+fs.access()
+Проверяет права доступа
+fs.chmod()
+Меняет права
+fs.chown()
+Меняет владельца
+fs.utimes()
+Меняет время доступа/модификации
+
+Пример fs.watch():
+fs.watch('./', (eventType, filename) => {
+  console.log(`Событие: ${eventType} → ${filename}`);
+});
+
+
+🧠 9. Ошибки и обработка
+Большинство ошибок fs возвращает через try/catch или колбэк:
+try {
+  await fs.readFile('nofile.txt');
+} catch (err) {
+  console.error('Ошибка чтения:', err.code); // ENOENT, EACCES и т.п.
+}
+
+Основные коды ошибок:
+Код
+Значение
+ENOENT
+Файл или директория не найдены
+EACCES
+Нет прав доступа
+EEXIST
+Уже существует
+ENOTDIR
+Не является директорией
+EBUSY
+Файл занят
+
+
+🧮 10. Примеры комплексных сценариев
+Чтение, фильтрация и запись
+const fs = require('fs/promises');
+
+async function processFile() {
+  const data = await fs.readFile('users.json', 'utf8');
+  const users = JSON.parse(data);
+  const active = users.filter(u => u.active);
+  await fs.writeFile('active.json', JSON.stringify(active, null, 2));
+}
+
+processFile();
+
+
+Создание резервной копии директории
+import fs from 'fs/promises';
+import path from 'path';
+
+async function copyDir(src, dest) {
+  await fs.mkdir(dest, { recursive: true });
+  const entries = await fs.readdir(src, { withFileTypes: true });
+
+  for (const entry of entries) {
+    const srcPath = path.join(src, entry.name);
+    const destPath = path.join(dest, entry.name);
+
+    if (entry.isDirectory()) {
+      await copyDir(srcPath, destPath);
+    } else {
+      await fs.copyFile(srcPath, destPath);
+    }
+  }
+}
+
+copyDir('./data', './backup');
+
+
+🧩 11. Когда использовать какой API
+Сценарий
+Рекомендация
+Быстрые операции, инициализация скрипта
+fsSync (например, readFileSync)
+Большие файлы, загрузка данных
+Потоки (createReadStream)
+Общая файловая логика, асинхронные задачи
+fs/promises
+
+
+📎 12. Краткий обзор fs/promises
+Метод
+Назначение
+readFile(path, encoding)
+Чтение файла
+writeFile(path, data)
+Запись файла
+appendFile(path, data)
+Добавление данных
+rename(oldPath, newPath)
+Переименование
+unlink(path)
+Удаление
+mkdir(path, { recursive })
+Создание папки
+rmdir(path) / rm(path, { recursive })
+Удаление папки
+stat(path)
+Метаданные
+readdir(path)
+Содержимое директории
+access(path)
+Проверка доступа
+
+
+🔐 13. Лучшие практики
+✅ Используй fs/promises вместо колбэков
+ ✅ Всегда оборачивай операции в try/catch
+ ✅ Проверяй существование и права перед записью
+ ✅ Используй потоки для больших файлов
+ ✅ Не блокируй Event Loop синхронными методами в продакшене
+ ✅ Для временных файлов — применяй os.tmpdir()
+
+🧾 14. Применение fs в реальных задачах
+Применение
+Пример
+Логирование
+Запись логов в файл через createWriteStream()
+Хранение данных
+Чтение/запись JSON с readFile() / writeFile()
+Генерация отчётов
+Создание и запись динамических текстовых/CSV файлов
+Бэкапы
+Рекурсивное копирование через readdir() и copyFile()
+Watchers
+Реакция на изменение конфигураций через fs.watch()
+
+
+Хочешь, я подготовлю дополнительно таблицу “fs + stream” (с практическими примерами, где оба модуля работают вместе — например, логирование, бэкапы, загрузка больших файлов)?
+ Это поможет увидеть взаимосвязь fs и stream на практике
+
+1. 🧩 Модуль events
+🔹 Назначение
+Модуль events реализует механизм событий и подписчиков (event-driven architecture), который лежит в основе всей архитектуры Node.js.
+ Он позволяет объектам генерировать события и реагировать на них, что делает код асинхронным и гибким.
+
+🔹 Основной класс
+EventEmitter — базовый класс для всех объектов, которые могут генерировать события.
+Многие внутренние модули Node.js (например, http.Server, fs.ReadStream, net.Socket) наследуются от EventEmitter.
+
+🔹 Основные методы
+Метод
+Назначение
+on(event, listener)
+Добавляет слушатель события
+once(event, listener)
+Добавляет слушатель, который сработает только один раз
+emit(event, ...args)
+Генерирует событие
+removeListener(event, listener) или off()
+Удаляет конкретный слушатель
+removeAllListeners(event?)
+Удаляет все слушатели
+listeners(event)
+Возвращает массив слушателей события
+listenerCount(event)
+Возвращает количество слушателей для события
+
+
+🔹 Пример использования
+const EventEmitter = require('events');
+const emitter = new EventEmitter();
+
+// Подписка на событие
+emitter.on('userRegistered', (name) => {
+  console.log(`User ${name} registered`);
+});
+
+// Генерация события
+emitter.emit('userRegistered', 'Ilya');
+
+// Событие с однократным срабатыванием
+emitter.once('exit', () => console.log('Goodbye!'));
+emitter.emit('exit');
+emitter.emit('exit'); // не сработает повторно
+
+
+🔹 Особенности
+События обрабатываются синхронно по умолчанию.
+
+
+Чтобы обработчик был асинхронным, можно использовать setImmediate() или process.nextTick().
+
+
+Если событие error сгенерировано, но не имеет обработчика, процесс завершится с ошибкой.
+
+
+Error events#
+When an error occurs within an EventEmitter instance, the typical action is for an 'error' event to be emitted. These are treated as special cases within Node.js.
+
+If an EventEmitter does not have at least one listener registered for the 'error' event, and an 'error' event is emitted, the error is thrown, a stack trace is printed, and the Node.js process exits. 
+
+
+
+2. 📁 Модуль path
+🔹 Назначение
+Модуль path обеспечивает удобную работу с файловыми путями, обеспечивая кроссплатформенность между Windows (\) и POSIX (/).
+
+🔹 Основные методы
+Метод
+Описание
+Пример
+path.join([...paths])
+Объединяет фрагменты пути
+path.join('users', 'docs', 'file.txt') → 'users/docs/file.txt'
+path.resolve([...paths])
+Возвращает абсолютный путь, начиная от текущей директории
+path.resolve('file.txt') → '/home/user/file.txt'
+path.basename(p)
+Имя файла с расширением
+path.basename('/a/b/c.txt') → 'c.txt'
+path.dirname(p)
+Путь к директории
+path.dirname('/a/b/c.txt') → '/a/b'
+path.extname(p)
+Расширение файла
+path.extname('index.html') → '.html'
+path.parse(p)
+Возвращает объект {root, dir, base, ext, name}
+
+
+path.format(obj)
+Формирует путь из объекта parse
+
+
+path.isAbsolute(p)
+Проверяет, абсолютный ли путь
+path.isAbsolute('/a/b') → true
+path.normalize(p)
+Приводит путь к стандартному виду
+path.normalize('a//b/../c') → 'a/c'
+
+
+🔹 Пример использования
+const path = require('path');
+
+const filePath = '/home/user/docs/file.txt';
+
+console.log(path.basename(filePath)); // 'file.txt'
+console.log(path.dirname(filePath));  // '/home/user/docs'
+console.log(path.extname(filePath));  // '.txt'
+console.log(path.join('/home', 'user', 'images', 'pic.png')); // '/home/user/images/pic.png'
+console.log(path.resolve('notes.txt')); // абсолютный путь к notes.txt
+
+
+🔹 Примечания
+path.join() просто соединяет части пути, не гарантируя существование файла.
+
+
+path.resolve() учитывает текущую директорию процесса (process.cwd()).
+
+
+Для POSIX и Windows вариантов есть path.posix и path.win32.
+
+
+
+3. 🌐 Модуль http
+🔹 Назначение
+Модуль http позволяет создавать HTTP-серверы и клиенты.
+ Он реализует низкоуровневый API поверх TCP, обеспечивая основу для работы веб-приложений и API.
+
+🔹 Основные классы и объекты
+Класс/объект
+Назначение
+http.Server
+HTTP-сервер, генерирующий события (request, connection, close и т.д.)
+http.IncomingMessage
+Представляет входящий запрос (req)
+http.ServerResponse
+Представляет ответ сервера (res)
+http.request() / http.get()
+Для создания HTTP-запросов как клиент
+
+
+🔹 Простейший сервер
+const http = require('http');
+
+const server = http.createServer((req, res) => {
+  // Заголовки
+  res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+
+  // Ответ
+  res.end('Hello, world!');
+});
+
+// Сервер слушает порт 3000
+server.listen(3000, () => {
+  console.log('Server running on http://localhost:3000');
+});
+
+
+🔹 Разбор запроса и маршрутизация
+const http = require('http');
+const url = require('url');
+
+const server = http.createServer((req, res) => {
+  const parsed = url.parse(req.url, true); // true — преобразует query в объект
+
+  if (parsed.pathname === '/users') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ users: ['Ilya', 'Anna'] }));
+  } else {
+    res.writeHead(404);
+    res.end('Not Found');
+  }
+});
+
+server.listen(3000);
+
+
+🔹 Создание HTTP-клиента
+const http = require('http');
+
+http.get('http://jsonplaceholder.typicode.com/posts/1', (res) => {
+  let data = '';
+  res.on('data', chunk => data += chunk);
+  res.on('end', () => console.log(JSON.parse(data)));
+});
+
+
+🔹 Основные события http.Server
+request — поступил новый запрос
+
+
+connection — установлено новое TCP-соединение
+
+
+close — сервер остановлен
+
+
+clientError — ошибка со стороны клиента
+
+
+
+4. 🔗 Модуль url
+🔹 Назначение
+Модуль url отвечает за разбор и конструирование URL-строк.
+ Он позволяет извлекать и изменять части URL — протокол, хост, путь, query-параметры и т. д.
+
+🔹 Два способа работы
+✅ Старый API (url.parse, url.format, url.resolve)
+(поддерживается для обратной совместимости)
+const url = require('url');
+
+const myUrl = url.parse('https://example.com:8080/users?id=5&role=admin');
+
+console.log(myUrl.protocol); // 'https:'
+console.log(myUrl.hostname); // 'example.com'
+console.log(myUrl.port);     // '8080'
+console.log(myUrl.pathname); // '/users'
+console.log(myUrl.query);    // 'id=5&role=admin'
+
+
+✅ Новый API (WHATWG URL API, рекомендуется)
+Современный стандарт, аналогичный браузерному объекту URL.
+const { URL } = require('url');
+
+const myUrl = new URL('https://example.com/users?id=5&role=admin');
+
+console.log(myUrl.protocol); // 'https:'
+console.log(myUrl.host);     // 'example.com'
+console.log(myUrl.pathname); // '/users'
+console.log(myUrl.searchParams.get('role')); // 'admin'
+
+// Добавление параметров
+myUrl.searchParams.append('lang', 'en');
+console.log(myUrl.toString()); // 'https://example.com/users?id=5&role=admin&lang=en'
+
+
+🔹 Методы URLSearchParams
+Метод
+Назначение
+.get(name)
+Получить значение параметра
+.getAll(name)
+Получить все значения
+.has(name)
+Проверить наличие параметра
+.append(name, value)
+Добавить новый параметр
+.set(name, value)
+Установить (перезаписать)
+.delete(name)
+Удалить параметр
+.toString()
+Вернуть query-строку
+
+
+🔹 Пример в контексте HTTP
+const http = require('http');
+const { URL } = require('url');
+
+http.createServer((req, res) => {
+  const myUrl = new URL(req.url, `http://${req.headers.host}`);
+
+  if (myUrl.pathname === '/search') {
+    const query = myUrl.searchParams.get('q');
+    res.end(`You searched for: ${query}`);
+  } else {
+    res.end('Welcome!');
+  }
+}).listen(3000);
+
+
+🧭 Краткое сравнение
+Модуль
+Назначение
+Основные сущности
+events
+Реализует модель событий
+EventEmitter, .on(), .emit()
+path
+Работа с путями файлов
+.join(), .resolve(), .basename()
+http
+Создание серверов и клиентов HTTP
+createServer(), req, res, get()
+url
+Разбор и формирование URL
+URL, searchParams, .parse()
+
+
+
+Модуль crypto 
+
+в Node.js — это встроенная библиотека для выполнения криптографических операций: хеширования, шифрования/расшифрования, работы с ключами, генерации случайных значений, цифровых подписей и сертификатов. Он основан на OpenSSL и предоставляет как синхронные, так и асинхронные API.
+Ниже — структурное и аккуратно пояснённое описание основных возможностей.
+
+Модуль crypto покрывает типичные задачи безопасности:
+безопасное хранение паролей;
+
+
+генерация токенов;
+
+
+валидация данных;
+
+
+шифрование файлов и сообщений;
+
+
+цифровые подписи в микросервисах;
+
+
+TLS/HTTPS внутри Node.js (используется под капотом сервером https).
+
+
+
+1. Хеширование
+Хеш-функции создают уникальный отпечаток данных фиксированной длины.
+Пример
+import crypto from 'crypto';
+
+const hash = crypto.createHash('sha256')
+  .update('hello world')
+  .digest('hex');
+
+console.log(hash);
+
+Популярные алгоритмы:
+sha256, sha512
+
+
+md5 (устаревший, использовать только для некритичных задач)
+
+
+
+2. HMAC
+HMAC — это хеш с «секретным ключом», используется для проверки целостности и аутентичности данных.
+const hmac = crypto.createHmac('sha256', 'secret-key')
+  .update('message')
+  .digest('hex');
+
+
+3. Генерация криптографически стойких случайных данных
+Используется для токенов, соли, ключей сессии и т. д.
+crypto.randomBytes(32, (err, buffer) => {
+  console.log(buffer.toString('hex'));
+});
+
+
+4. Симметричное шифрование (AES)
+Шифрование 1 ключом на основе алгоритмов AES-256-GCM, AES-256-CBC и др.
+Шифрование:
+const algorithm = 'aes-256-cbc';
+const key = crypto.randomBytes(32);
+const iv = crypto.randomBytes(16);
+
+const cipher = crypto.createCipheriv(algorithm, key, iv);
+let encrypted = cipher.update('text', 'utf8', 'hex');
+encrypted += cipher.final('hex');
+
+Расшифровка:
+const decipher = crypto.createDecipheriv(algorithm, key, iv);
+let decrypted = decipher.update(encrypted, 'hex', 'utf8');
+decrypted += decipher.final('utf8');
+
+
+5. Асимметричное шифрование и RSA-ключи
+Node.js позволяет генерировать пары ключей, подписывать данные и проверять подписи.
+Генерация пары ключей
+crypto.generateKeyPair('rsa', {
+  modulusLength: 2048,
+}, (err, publicKey, privateKey) => {
+  console.log(publicKey.export({ type: 'pkcs1', format: 'pem' }));
+});
+
+Цифровая подпись
+const sign = crypto.createSign('sha256');
+sign.update('important-data');
+sign.end();
+const signature = sign.sign(privateKey);
+
+Проверка подписи
+const verify = crypto.createVerify('sha256');
+verify.update('important-data');
+verify.end();
+console.log(verify.verify(publicKey, signature));
+
+
+6. PBKDF2 — безопасное хранение паролей
+Используется для «растягивания» пароля и подготовки ключей.
+crypto.pbkdf2('password', 'salt', 100000, 64, 'sha512', (err, key) => {
+  console.log(key.toString('hex'));
+});
+
+
+7. KeyObject — управление ключами
+Специальный объект для безопасной работы с ключами.
+const key = crypto.createSecretKey(Buffer.alloc(32));
+
+
+8. Сертификаты X.509 и работа с PKI
+Модуль позволяет:
+парсить сертификаты,
+
+
+проверять подписи,
+
+
+работать с форматом PEM/DER.
+
+
+const cert = crypto.X509Certificate.fromPEM(pemString);
+console.log(cert.subject);
+
+
+9. Hash-based derivation: scrypt
+Современная альтернатива PBKDF2, более устойчивая к атаке подбором.
+crypto.scrypt('password', 'salt', 64, (err, derivedKey) => {
+  console.log(derivedKey.toString('hex'));
+});
+
+
+10. Потоки для шифрования/хеширования
+Можно интегрировать в пайплайны:
+import fs from 'fs';
+
+const hash = crypto.createHash('sha256');
+fs.createReadStream('big.file').pipe(hash).pipe(fs.createWriteStream('out.txt'));
+
+
+Зачем всё это нужно?
+Модуль crypto покрывает типичные задачи безопасности:
+безопасное хранение паролей;
+
+
+генерация токенов;
+
+
+валидация данных;
+
+
+шифрование файлов и сообщений;
+
+
+цифровые подписи в микросервисах;
+
+
+TLS/HTTPS внутри Node.js (используется под капотом сервером https).
+
+
+1. update()
+Что делает
+Передаёт часть данных в криптографическую операцию.
+Где используется
+createHash
+
+
+createHmac
+
+
+createSign
+
+
+createVerify
+
+
+createCipheriv
+
+
+createDecipheriv
+
+
+Когда применяется
+когда данные приходят частями (например, файл, поток);
+
+
+когда нужно последовательно добавлять фрагменты.
+
+
+Как работает
+hash.update('часть1');
+hash.update('часть2');
+
+Хеш будет построен по объединённым данным.
+Параметры
+update(data, inputEncoding?)
+
+data — данные для обработки (string или Buffer);
+
+
+inputEncoding — кодировка строки (utf8, binary, hex и др.).
+
+
+
+2. end()
+Что делает
+Сообщает объекту, что данные больше не будут поступать. После end() операция завершена, и можно получать результат.
+Где используется
+В объектах Sign, Verify, Cipher, Decipher.
+Пример (Sign):
+const sign = crypto.createSign('sha256');
+sign.update('data part 1');
+sign.update('data part 2');
+sign.end();                     // ⬅ завершение
+const signature = sign.sign(privateKey);
+
+Почему это нужно?
+Некоторые криптографические операции используют внутренний буфер. Без вызова end() они могут считать, что данные ещё поступают, и не завершат вычисление корректно.
+
+Другие особенности
+В хешах и HMAC нет метода end()
+Для них используется финализирующий метод digest(), который:
+завершает операцию,
+
+
+возвращает результат.
+
+
+Пример:
+const hash = crypto.createHash('sha256');
+hash.update('123');
+console.log(hash.digest('hex'));   // digest заменяет end()
+
+
+В потоках шифрования end() дополнительно вызывает финализацию
+Пример:
+const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
+cipher.update('text');
+const encrypted = cipher.final('hex');   // аналог завершения
+
+
+Итого
+update() — добавляет данные в операцию.
+
+
+end() — сигнализирует, что данные закончились (необходимо для Sign/Verify и потоков).
+
+
+В Hash/HMAC роль завершения выполняет digest().
+
+
+В Cipher/Decipher роль завершения выполняет final().
+
+
+

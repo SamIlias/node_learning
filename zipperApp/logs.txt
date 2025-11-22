@@ -1,0 +1,10 @@
+[2025-11-22T12:29:23.605Z] Run handling 3 files
+[2025-11-22T12:29:28.062Z] Zip finished: test_dir/3.txt
+[2025-11-22T12:29:28.131Z] Zip finished: test_dir/2.txt
+[2025-11-22T12:29:28.213Z] Zip finished: test_dir/1.txt
+[2025-11-22T12:29:28.231Z] Ready
+[2025-11-22T12:34:40.595Z] Run handling 3 files
+[2025-11-22T12:34:45.026Z] Zip finished: test_dir/2.txt
+[2025-11-22T12:34:45.215Z] Zip finished: test_dir/3.txt
+[2025-11-22T12:34:45.343Z] Zip finished: test_dir/1.txt
+[2025-11-22T12:34:45.362Z] Ready

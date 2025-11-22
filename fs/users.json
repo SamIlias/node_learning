@@ -1,0 +1,17 @@
+[
+  {
+    "id": 1,
+    "name": "Иван Иванов",
+    "email": "ivan.ivanov@example.com"
+  },
+  {
+    "id": 2,
+    "name": "Мария Петрова",
+    "email": "maria.petrova@example.com"
+  },
+  {
+    "id": 3,
+    "name": "Сергей Смирнов",
+    "email": "sergey.smirnov@example.com"
+  }
+]
